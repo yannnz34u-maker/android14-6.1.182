@@ -1,3 +1,4 @@
+
 name: Wowo-Quantum - Android 14 GKI 6.1.182
 
 on:
@@ -52,6 +53,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           sudo apt-get update
           sudo apt-get install -y \
             bc bison build-essential flex git curl wget \
@@ -66,29 +68,33 @@ jobs:
 
           CLANG_DIR="$RUNNER_TEMP/google-clang-r487747c"
           ARCHIVE="$RUNNER_TEMP/google-clang-r487747c.tar.gz"
+
           mkdir -p "$CLANG_DIR"
 
-          # Official Android 14 AOSP prebuilt: Clang 17.0.2 / r487747c
           CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android14-release/clang-r487747c.tar.gz"
 
-          curl -fL --retry 5 --retry-delay 2 "$CLANG_URL" -o "$ARCHIVE"
+          curl -fL --retry 5 --retry-delay 2 \
+            "$CLANG_URL" -o "$ARCHIVE"
+
           tar -xzf "$ARCHIVE" -C "$CLANG_DIR"
 
           CLANG_PATH="$(find "$CLANG_DIR" -type f -name clang -perm -111 -print -quit)"
+
           if [ -z "$CLANG_PATH" ]; then
             CLANG_PATH="$(find "$CLANG_DIR" -type l -name clang -print -quit)"
           fi
 
           if [ -z "$CLANG_PATH" ]; then
-            echo "::error::Official Google clang executable was not found"
-            find "$CLANG_DIR" -maxdepth 5 -name 'clang*' -print | head -50
+            echo "::error::Clang executable was not found"
+            find "$CLANG_DIR" -maxdepth 5 -name 'clang*' -print
             exit 1
           fi
 
           CLANG_BIN="$(dirname "$CLANG_PATH")"
+
           for tool in clang ld.lld llvm-ar llvm-nm llvm-objcopy; do
             if [ ! -x "$CLANG_BIN/$tool" ]; then
-              echo "::error::Required tool missing: $CLANG_BIN/$tool"
+              echo "::error::Missing tool: $CLANG_BIN/$tool"
               exit 1
             fi
           done
@@ -96,7 +102,7 @@ jobs:
           echo "$CLANG_BIN" >> "$GITHUB_PATH"
           echo "CLANG_BIN=$CLANG_BIN" >> "$GITHUB_ENV"
 
-      - name: Verify Official Google Clang and Toolchain PGO/BOLT
+      - name: Verify Google Clang 17.0.2
         shell: bash
         run: |
           set -euo pipefail
@@ -105,7 +111,7 @@ jobs:
           VERSION="$(clang --version)"
 
           if ! printf '%s\n' "$VERSION" | grep -q '17\.0\.2'; then
-            echo "::error::Expected Google Clang 17.0.2 (r487747c)"
+            echo "::error::Expected Google Clang 17.0.2"
             exit 1
           fi
 
@@ -114,9 +120,9 @@ jobs:
           llvm-objcopy --version
 
           echo "===== TOOLCHAIN FEATURES ====="
-          printf '%s\n' "$VERSION" | grep -E 'pgo|bolt|lto|mlgo' || true
-          echo "PGO/BOLT shown here are compiler-toolchain build features."
-          echo "They do not automatically profile or post-link-optimize the kernel Image."
+          printf '%s\n' "$VERSION" | grep -Ei 'pgo|bolt|lto|mlgo' || true
+
+          echo "Clang toolchain verification completed."
 
       - name: Configure GKI Defconfig with ThinLTO
         shell: bash
@@ -129,7 +135,6 @@ jobs:
 
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
 
-          # ThinLTO is enabled. No custom LOCALVERSION suffix is applied.
           ./scripts/config --file out/.config \
             -d LOCALVERSION_AUTO \
             -e LTO \
@@ -144,11 +149,12 @@ jobs:
           grep -E '^CONFIG_(LTO|LTO_CLANG|LTO_CLANG_THIN|LTO_CLANG_FULL|LTO_NONE)=' out/.config || true
 
           if ! grep -q '^CONFIG_LTO_CLANG_THIN=y' out/.config; then
-            echo "::error::ThinLTO was not enabled by the final defconfig"
+            echo "::error::ThinLTO is not enabled"
             exit 1
           fi
 
           RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 kernelrelease)"
+
           echo "Kernel release: $RELEASE"
 
           if [ "$RELEASE" != "6.1.182" ]; then
@@ -162,17 +168,28 @@ jobs:
         run: |
           set -euo pipefail
           cd kernel
+
           : > .scmversion
 
           make -j"$(nproc)" \
-            O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            O=out \
+            ARCH=arm64 \
+            LLVM=1 \
+            LLVM_IAS=1 \
             Image modules
 
           IMAGE="out/arch/arm64/boot/Image"
-          test -s "$IMAGE"
+
+          if [ ! -s "$IMAGE" ]; then
+            echo "::error::Kernel Image was not generated"
+            exit 1
+          fi
+
+          echo "===== KERNEL IMAGE ====="
           ls -lh "$IMAGE"
 
           RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 kernelrelease)"
+
           if [ "$RELEASE" != "6.1.182" ]; then
             echo "::error::Kernel release mismatch: $RELEASE"
             exit 1
@@ -182,13 +199,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+
+          git clone --depth=1 \
+            https://github.com/osm0sis/AnyKernel3.git \
+            AnyKernel3
 
       - name: Prepare AnyKernel3
         shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p release
+
           cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
 
           cat > AnyKernel3/anykernel.sh <<'AK3EOF'
@@ -241,9 +263,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           cd AnyKernel3
 
           ZIP="../release/Wowo-Quantum-Malachite-GKI-6.1.182.zip"
+
           rm -f "$ZIP"
 
           zip -r9 "$ZIP" . \
@@ -251,11 +275,43 @@ jobs:
             -x 'README.md' \
             -x '*placeholder*'
 
-          test -s "$ZIP"
+          cd ..
+
+          ZIP="release/Wowo-Quantum-Malachite-GKI-6.1.182.zip"
+
+          if [ ! -s "$ZIP" ]; then
+            echo "::error::AnyKernel3 ZIP was not created"
+            exit 1
+          fi
+
+          echo "===== ZIP INTEGRITY ====="
           unzip -t "$ZIP"
 
           echo "===== ZIP CONTENT ====="
-          unzip -l "$ZIP" | grep -E '(^|/)(Image|anykernel.sh|tools/ak3-core.sh)$'
+          unzip -Z1 "$ZIP"
+
+          ZIP_LIST="$(unzip -Z1 "$ZIP")"
+
+          check_entry() {
+            local ENTRY="$1"
+
+            if ! printf '%s\n' "$ZIP_LIST" | grep -Fxq "$ENTRY" &&
+               ! printf '%s\n' "$ZIP_LIST" | grep -Fxq "./$ENTRY"; then
+              echo "::error::Missing ZIP entry: $ENTRY"
+              exit 1
+            fi
+
+            echo "Found: $ENTRY"
+          }
+
+          echo "===== CHECK REQUIRED FILES ====="
+
+          check_entry "Image"
+          check_entry "anykernel.sh"
+          check_entry "tools/ak3-core.sh"
+
+          echo "AnyKernel3 ZIP verification passed."
+
           ls -lh "$ZIP"
 
       - name: Upload Kernel Artifacts
