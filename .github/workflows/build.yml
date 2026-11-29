@@ -129,9 +129,8 @@ jobs:
 
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
 
-          # Enable kernel ThinLTO; do not enable Full LTO. LOCALVERSION is set in .config only.
+          # ThinLTO is enabled. No custom LOCALVERSION suffix is applied.
           ./scripts/config --file out/.config \
-            --set-str LOCALVERSION "-Wowo-Quantum" \
             -d LOCALVERSION_AUTO \
             -e LTO \
             -e LTO_CLANG \
@@ -152,7 +151,7 @@ jobs:
           RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 kernelrelease)"
           echo "Kernel release: $RELEASE"
 
-          if [ "$RELEASE" != "6.1.182-Wowo-Quantum" ]; then
+          if [ "$RELEASE" != "6.1.182" ]; then
             echo "::error::Unexpected kernel release: $RELEASE"
             grep -E 'CONFIG_LOCALVERSION|CONFIG_LOCALVERSION_AUTO' out/.config || true
             exit 1
@@ -174,7 +173,7 @@ jobs:
           ls -lh "$IMAGE"
 
           RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 kernelrelease)"
-          if [ "$RELEASE" != "6.1.182-Wowo-Quantum" ]; then
+          if [ "$RELEASE" != "6.1.182" ]; then
             echo "::error::Kernel release mismatch: $RELEASE"
             exit 1
           fi
