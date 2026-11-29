@@ -415,7 +415,7 @@ jobs:
           ui_print '   _____                      _                 _ '
           ui_print '  /  _  \  _   _   __ _  _ __ | |_  _   _  _ __ | |'
           ui_print '  | | | | | | | | / _` ||  _ \| __|| | | ||  _ \| |'
-          ui_print '  | |_| | | |_| || (_| || | | | |_ | |_| || | | | |'
+          ui_print '  | |_| | | |_| || (_| || | | | |_ | |_| || | | |'
           ui_print '  \_____/  \__,_| \__,_||_| |_|\__| \__,_||_| |_|_|'
           ui_print ''
           ui_print '       __      __  ____  __        _____  _____'
@@ -458,12 +458,14 @@ jobs:
 
           test -s ../release/Wowo-Quantum-Malachite-GKI-6.1.182.zip
 
-      - name: Upload Kernel Artifacts
+          echo "===== FLASHABLE ZIP SIZE ====="
+          ls -lh ../release/Wowo-Quantum-Malachite-GKI-6.1.182.zip
+
+      - name: Upload Flashable AnyKernel3 ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: Wowo-Quantum-GKI-6.1.182
-          path: |
-            kernel/out/arch/arm64/boot/Image
-            kernel/out/vmlinux
-            release/Wowo-Quantum-Malachite-GKI-6.1.182.zip
+          name: Wowo-Quantum-GKI-6.1.182-Flashable
+          path: release/Wowo-Quantum-Malachite-GKI-6.1.182.zip
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 14
