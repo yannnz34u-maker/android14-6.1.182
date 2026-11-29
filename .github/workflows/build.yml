@@ -129,7 +129,7 @@ jobs:
 
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
 
-          # Enable kernel ThinLTO; do not enable Full LTO.
+          # Enable kernel ThinLTO; do not enable Full LTO. Pass LOCALVERSION explicitly below.
           ./scripts/config --file out/.config \
             --set-str LOCALVERSION "-Wowo-Quantum" \
             -d LOCALVERSION_AUTO \
@@ -139,7 +139,7 @@ jobs:
             -d LTO_NONE \
             -d LTO_CLANG_FULL
 
-          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION=-Wowo-Quantum olddefconfig
 
           echo "===== FINAL LTO CONFIG ====="
           grep -E '^CONFIG_(LTO|LTO_CLANG|LTO_CLANG_THIN|LTO_CLANG_FULL|LTO_NONE)=' out/.config || true
@@ -149,7 +149,7 @@ jobs:
             exit 1
           fi
 
-          RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 kernelrelease)"
+          RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION=-Wowo-Quantum kernelrelease)"
           echo "Kernel release: $RELEASE"
 
           if [ "$RELEASE" != "6.1.182-Wowo-Quantum" ]; then
@@ -166,14 +166,14 @@ jobs:
           : > .scmversion
 
           make -j"$(nproc)" \
-            O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION=-Wowo-Quantum \
             Image modules
 
           IMAGE="out/arch/arm64/boot/Image"
           test -s "$IMAGE"
           ls -lh "$IMAGE"
 
-          RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 kernelrelease)"
+          RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION=-Wowo-Quantum kernelrelease)"
           if [ "$RELEASE" != "6.1.182-Wowo-Quantum" ]; then
             echo "::error::Kernel release mismatch: $RELEASE"
             exit 1
