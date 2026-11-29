@@ -8,9 +8,9 @@ on:
         description: "Select Clang toolchain"
         type: choice
         required: true
-        default: aosp-clang-r614150
+        default: aosp-clang-r487747c
         options:
-          - google
+          - aosp-clang-r487747c
           - aosp-clang-r614150
           - llvm-23.1.4
           - neutron-06092026
@@ -43,8 +43,6 @@ jobs:
           set -euo pipefail
           cd kernel
           : > .scmversion
-          echo "===== SCM VERSION ====="
-          ls -l .scmversion
 
       - name: Verify Kernel Source
         shell: bash
@@ -73,18 +71,39 @@ jobs:
           test -f Makefile
           test -d arch/arm64
           test -d scripts
+
           echo "Kernel source verified: $VERSION"
 
       - name: Install Build Dependencies
         shell: bash
         run: |
           set -euo pipefail
+
           sudo apt-get update
+
           sudo apt-get install -y \
-            bc bison build-essential flex git curl wget \
-            zip unzip jq libssl-dev libelf-dev libncurses-dev \
-            python3 python3-pip pahole lz4 zstd \
-            device-tree-compiler rsync ccache xz-utils
+            bc \
+            bison \
+            build-essential \
+            flex \
+            git \
+            curl \
+            wget \
+            zip \
+            unzip \
+            jq \
+            libssl-dev \
+            libelf-dev \
+            libncurses-dev \
+            python3 \
+            python3-pip \
+            pahole \
+            lz4 \
+            zstd \
+            device-tree-compiler \
+            rsync \
+            ccache \
+            xz-utils
 
       - name: Download Selected Clang Toolchain
         shell: bash
@@ -97,20 +116,21 @@ jobs:
           mkdir -p "$CLANG_DIR"
 
           case "$SELECTED_COMPILER" in
-            google)
-              echo "Selected: Google Android 14 Clang r487747c"
+
+            aosp-clang-r487747c)
+              echo "Selected: AOSP Clang 17.0.2 r487747c"
 
               CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android14-release/clang-r487747c.tar.gz"
 
               curl -fL --retry 5 "$CLANG_URL" \
-                -o "$RUNNER_TEMP/google-clang.tar.gz"
+                -o "$RUNNER_TEMP/aosp-clang-r487747c.tar.gz"
 
-              tar -xzf "$RUNNER_TEMP/google-clang.tar.gz" \
+              tar -xzf "$RUNNER_TEMP/aosp-clang-r487747c.tar.gz" \
                 -C "$CLANG_DIR"
               ;;
 
             aosp-clang-r614150)
-              echo "Selected: AOSP Clang 23.0.1 r614150"
+              echo "Selected: AOSP Clang r614150"
 
               AOSP_CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/mirror-goog-main-llvm-toolchain-source/clang-r614150.tar.gz"
 
@@ -160,7 +180,7 @@ jobs:
               ' "$RUNNER_TEMP/neutron-release.json")"
 
               if [ -z "$ASSET_NAME" ] || [ -z "$ASSET_URL" ]; then
-                echo "::error::Could not identify Neutron compiler archive in release 06092026"
+                echo "::error::Could not identify Neutron compiler archive"
 
                 jq -r '.assets[] | [.name, .size, .browser_download_url] | @tsv' \
                   "$RUNNER_TEMP/neutron-release.json"
@@ -191,27 +211,33 @@ jobs:
                     -d "$CLANG_DIR"
                   ;;
                 *)
-                  echo "::error::Unsupported Neutron archive format: $ASSET_NAME"
+                  echo "::error::Unsupported Neutron archive format"
                   exit 1
                   ;;
               esac
               ;;
 
             *)
-              echo "::error::Unknown compiler selection: $SELECTED_COMPILER"
+              echo "::error::Unknown compiler: $SELECTED_COMPILER"
               exit 1
               ;;
           esac
+
+          echo "===== FIND CLANG ====="
 
           CLANG_BIN="$(find "$CLANG_DIR" \
             \( -type f -o -type l \) \
             -name clang -print -quit | xargs -r dirname)"
 
           if [ -z "$CLANG_BIN" ] || [ ! -x "$CLANG_BIN/clang" ]; then
-            echo "::error::clang executable not found in downloaded toolchain"
+            echo "::error::clang executable not found"
+
             find "$CLANG_DIR" -maxdepth 5 -name 'clang*' -print | head -50
+
             exit 1
           fi
+
+          echo "Compiler directory: $CLANG_BIN"
 
           for tool in clang ld.lld llvm-ar llvm-nm llvm-objcopy; do
             if [ ! -x "$CLANG_BIN/$tool" ]; then
@@ -221,11 +247,14 @@ jobs:
           done
 
           echo "$CLANG_BIN" >> "$GITHUB_PATH"
+
           echo "CLANG_DIR=$CLANG_DIR" >> "$GITHUB_ENV"
           echo "CLANG_BIN=$CLANG_BIN" >> "$GITHUB_ENV"
 
       - name: Verify Selected Clang
         shell: bash
+        env:
+          SELECTED_COMPILER: ${{ inputs.compiler }}
         run: |
           set -euo pipefail
 
@@ -238,7 +267,15 @@ jobs:
           echo "===== LLVM AR ====="
           llvm-ar --version
 
+          echo "===== LLVM OBJCOPY ====="
           llvm-objcopy --version
+
+          if [ "$SELECTED_COMPILER" = "aosp-clang-r487747c" ]; then
+            if ! clang --version | grep -q "17.0.2"; then
+              echo "::error::Expected Clang 17.0.2"
+              exit 1
+            fi
+          fi
 
       - name: Configure GKI Defconfig
         shell: bash
@@ -299,6 +336,7 @@ jobs:
         run: |
           set -euo pipefail
           cd kernel
+
           : > .scmversion
 
           make -j"$(nproc)" \
