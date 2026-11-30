@@ -1,5 +1,5 @@
 
-name: Wowo-Quantum - Android 14 GKI 6.1.182
+name: Specter-quantum-stable - Android 14 GKI 6.1.182
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    name: Wowo-Quantum GKI 6.1.182 + AnyKernel3
+    name: Specter-quantum-stable GKI 6.1.182 + AnyKernel3
     runs-on: ubuntu-24.04
     timeout-minutes: 360
 
@@ -18,6 +18,9 @@ jobs:
       KBUILD_BUILD_HOST: yannn34u
 
     steps:
+      # ========================================
+      # CHECKOUT SOURCE
+      # ========================================
       - name: Checkout Kernel Source
         uses: actions/checkout@v4
         with:
@@ -26,6 +29,9 @@ jobs:
           fetch-depth: 0
           path: kernel
 
+      # ========================================
+      # VERIFY SOURCE
+      # ========================================
       - name: Verify Kernel Source
         shell: bash
         run: |
@@ -49,18 +55,43 @@ jobs:
           test -d arch/arm64
           test -d scripts
 
+      # ========================================
+      # INSTALL DEPENDENCIES
+      # ========================================
       - name: Install Build Dependencies
         shell: bash
         run: |
           set -euo pipefail
 
           sudo apt-get update
-          sudo apt-get install -y \
-            bc bison build-essential flex git curl wget \
-            zip unzip jq libssl-dev libelf-dev libncurses-dev \
-            python3 python3-pip pahole lz4 zstd \
-            device-tree-compiler rsync ccache xz-utils
 
+          sudo apt-get install -y \
+            bc \
+            bison \
+            build-essential \
+            flex \
+            git \
+            curl \
+            wget \
+            zip \
+            unzip \
+            jq \
+            libssl-dev \
+            libelf-dev \
+            libncurses-dev \
+            python3 \
+            python3-pip \
+            pahole \
+            lz4 \
+            zstd \
+            device-tree-compiler \
+            rsync \
+            ccache \
+            xz-utils
+
+      # ========================================
+      # DOWNLOAD GOOGLE CLANG 17.0.2
+      # ========================================
       - name: Download Official Google Clang 17.0.2
         shell: bash
         run: |
@@ -74,7 +105,8 @@ jobs:
           CLANG_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android14-release/clang-r487747c.tar.gz"
 
           curl -fL --retry 5 --retry-delay 2 \
-            "$CLANG_URL" -o "$ARCHIVE"
+            "$CLANG_URL" \
+            -o "$ARCHIVE"
 
           tar -xzf "$ARCHIVE" -C "$CLANG_DIR"
 
@@ -102,6 +134,9 @@ jobs:
           echo "$CLANG_BIN" >> "$GITHUB_PATH"
           echo "CLANG_BIN=$CLANG_BIN" >> "$GITHUB_ENV"
 
+      # ========================================
+      # VERIFY CLANG
+      # ========================================
       - name: Verify Google Clang 17.0.2
         shell: bash
         run: |
@@ -124,13 +159,19 @@ jobs:
 
           echo "Clang toolchain verification completed."
 
+      # ========================================
+      # CONFIGURE KERNEL
+      # ========================================
       - name: Configure GKI Defconfig with ThinLTO
         shell: bash
         run: |
           set -euo pipefail
           cd kernel
 
-          rm -f localversion localversion.*
+          # Set custom kernel name
+          printf '%s\n' '-Specter-quantum-stable' > localversion
+
+          # Disable automatic Git version suffix
           : > .scmversion
 
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
@@ -146,7 +187,9 @@ jobs:
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
 
           echo "===== FINAL LTO CONFIG ====="
-          grep -E '^CONFIG_(LTO|LTO_CLANG|LTO_CLANG_THIN|LTO_CLANG_FULL|LTO_NONE)=' out/.config || true
+
+          grep -E '^CONFIG_(LTO|LTO_CLANG|LTO_CLANG_THIN|LTO_CLANG_FULL|LTO_NONE)=' \
+            out/.config || true
 
           if ! grep -q '^CONFIG_LTO_CLANG_THIN=y' out/.config; then
             echo "::error::ThinLTO is not enabled"
@@ -157,18 +200,26 @@ jobs:
 
           echo "Kernel release: $RELEASE"
 
-          if [ "$RELEASE" != "6.1.182" ]; then
-            echo "::error::Unexpected kernel release: $RELEASE"
-            grep -E 'CONFIG_LOCALVERSION|CONFIG_LOCALVERSION_AUTO' out/.config || true
+          EXPECTED_RELEASE="6.1.182-Specter-quantum-stable"
+
+          if [ "$RELEASE" != "$EXPECTED_RELEASE" ]; then
+            echo "::error::Expected $EXPECTED_RELEASE, got $RELEASE"
+            grep -E 'CONFIG_LOCALVERSION|CONFIG_LOCALVERSION_AUTO' \
+              out/.config || true
             exit 1
           fi
 
+      # ========================================
+      # COMPILE KERNEL
+      # ========================================
       - name: Compile Kernel Image and Modules
         shell: bash
         run: |
           set -euo pipefail
           cd kernel
 
+          # Ensure custom kernel name remains active
+          printf '%s\n' '-Specter-quantum-stable' > localversion
           : > .scmversion
 
           make -j"$(nproc)" \
@@ -190,11 +241,19 @@ jobs:
 
           RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 kernelrelease)"
 
-          if [ "$RELEASE" != "6.1.182" ]; then
+          EXPECTED_RELEASE="6.1.182-Specter-quantum-stable"
+
+          if [ "$RELEASE" != "$EXPECTED_RELEASE" ]; then
             echo "::error::Kernel release mismatch: $RELEASE"
             exit 1
           fi
 
+          echo "===== KERNEL RELEASE ====="
+          echo "$RELEASE"
+
+      # ========================================
+      # CLONE ANYKERNEL3
+      # ========================================
       - name: Clone AnyKernel3
         shell: bash
         run: |
@@ -204,6 +263,9 @@ jobs:
             https://github.com/osm0sis/AnyKernel3.git \
             AnyKernel3
 
+      # ========================================
+      # PREPARE ANYKERNEL3
+      # ========================================
       - name: Prepare AnyKernel3 Universal
         shell: bash
         run: |
@@ -211,11 +273,12 @@ jobs:
 
           mkdir -p release
 
-          cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
+          cp kernel/out/arch/arm64/boot/Image \
+            AnyKernel3/Image
 
           cat > AnyKernel3/anykernel.sh <<'AK3EOF'
           properties() { '
-          kernel.string=Wowo-Quantum GKI 6.1.182
+          kernel.string=Specter-quantum-stable GKI 6.1.182
           do.devicecheck=0
           do.modules=0
           do.systemless=1
@@ -240,10 +303,10 @@ jobs:
 
           ui_print ""
           ui_print "========================================"
-          ui_print "       Wowo-Quantum GKI 6.1.182"
-          ui_print "       Android 14 GKI Kernel"
-          ui_print "       POCO X7 / MALACHITE"
-          ui_print "       Universal Device Check"
+          ui_print "     Specter-quantum-stable"
+          ui_print "     Android 14 GKI 6.1.182"
+          ui_print "     POCO X7 / MALACHITE"
+          ui_print "     Universal Device"
           ui_print "========================================"
           ui_print ""
 
@@ -251,8 +314,8 @@ jobs:
           flash_boot;
 
           ui_print ""
-          ui_print "       Wowo-Quantum"
-          ui_print "       Installation finished"
+          ui_print "     Specter-quantum-stable"
+          ui_print "     Installation finished"
           ui_print ""
           AK3EOF
 
@@ -261,10 +324,15 @@ jobs:
           test -s AnyKernel3/tools/ak3-core.sh
 
           echo "===== UNIVERSAL DEVICE CHECK ====="
-          grep -E 'do.devicecheck=|device.name[1-5]=' AnyKernel3/anykernel.sh
+
+          grep -E 'do.devicecheck=|device.name[1-5]=' \
+            AnyKernel3/anykernel.sh
 
           echo "AnyKernel3 universal preparation completed."
 
+      # ========================================
+      # PACK AND VERIFY ZIP
+      # ========================================
       - name: Pack and Verify AnyKernel3 ZIP
         shell: bash
         run: |
@@ -272,7 +340,7 @@ jobs:
 
           cd AnyKernel3
 
-          ZIP="../release/Wowo-Quantum-Malachite-GKI-6.1.182-Universal.zip"
+          ZIP="../release/Specter-quantum-stable-GKI-6.1.182-Universal.zip"
 
           rm -f "$ZIP"
 
@@ -283,7 +351,7 @@ jobs:
 
           cd ..
 
-          ZIP="release/Wowo-Quantum-Malachite-GKI-6.1.182-Universal.zip"
+          ZIP="release/Specter-quantum-stable-GKI-6.1.182-Universal.zip"
 
           if [ ! -s "$ZIP" ]; then
             echo "::error::AnyKernel3 ZIP was not created"
@@ -320,14 +388,17 @@ jobs:
 
           ls -lh "$ZIP"
 
+      # ========================================
+      # UPLOAD ARTIFACTS
+      # ========================================
       - name: Upload Kernel Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Wowo-Quantum-GKI-6.1.182-Universal
+          name: Specter-quantum-stable-GKI-6.1.182-Universal
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/vmlinux
-            release/Wowo-Quantum-Malachite-GKI-6.1.182-Universal.zip
+            release/Specter-quantum-stable-GKI-6.1.182-Universal.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
