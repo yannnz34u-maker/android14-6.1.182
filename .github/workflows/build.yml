@@ -221,8 +221,8 @@ jobs:
           do.systemless=1
           do.cleanup=1
           do.cleanuponabort=0
-          device.name1=missi
-          device.name2=malachite
+          device.name1=malachite
+          device.name2=missi
           device.name3=
           device.name4=
           device.name5=
@@ -242,7 +242,8 @@ jobs:
           ui_print "========================================"
           ui_print "       Wowo-Quantum GKI 6.1.182"
           ui_print "       Android 14 GKI Kernel"
-          ui_print "       POCO X7 / Malachite"
+          ui_print "       POCO X7 / MALACHITE"
+          ui_print "       Device ID: missi / malachite"
           ui_print "========================================"
           ui_print ""
 
@@ -258,6 +259,11 @@ jobs:
           test -s AnyKernel3/Image
           test -s AnyKernel3/anykernel.sh
           test -s AnyKernel3/tools/ak3-core.sh
+
+          echo "===== DEVICE CHECK CONFIG ====="
+          grep -E 'device.name[1-5]=' AnyKernel3/anykernel.sh
+
+          echo "AnyKernel3 preparation completed."
 
       - name: Pack and Verify AnyKernel3 ZIP
         shell: bash
