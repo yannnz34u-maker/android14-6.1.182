@@ -204,7 +204,7 @@ jobs:
             https://github.com/osm0sis/AnyKernel3.git \
             AnyKernel3
 
-      - name: Prepare AnyKernel3
+      - name: Prepare AnyKernel3 Universal
         shell: bash
         run: |
           set -euo pipefail
@@ -216,13 +216,13 @@ jobs:
           cat > AnyKernel3/anykernel.sh <<'AK3EOF'
           properties() { '
           kernel.string=Wowo-Quantum GKI 6.1.182
-          do.devicecheck=1
+          do.devicecheck=0
           do.modules=0
           do.systemless=1
           do.cleanup=1
           do.cleanuponabort=0
-          device.name1=malachite
-          device.name2=missi
+          device.name1=
+          device.name2=
           device.name3=
           device.name4=
           device.name5=
@@ -243,7 +243,7 @@ jobs:
           ui_print "       Wowo-Quantum GKI 6.1.182"
           ui_print "       Android 14 GKI Kernel"
           ui_print "       POCO X7 / MALACHITE"
-          ui_print "       Device ID: missi / malachite"
+          ui_print "       Universal Device Check"
           ui_print "========================================"
           ui_print ""
 
@@ -260,10 +260,10 @@ jobs:
           test -s AnyKernel3/anykernel.sh
           test -s AnyKernel3/tools/ak3-core.sh
 
-          echo "===== DEVICE CHECK CONFIG ====="
-          grep -E 'device.name[1-5]=' AnyKernel3/anykernel.sh
+          echo "===== UNIVERSAL DEVICE CHECK ====="
+          grep -E 'do.devicecheck=|device.name[1-5]=' AnyKernel3/anykernel.sh
 
-          echo "AnyKernel3 preparation completed."
+          echo "AnyKernel3 universal preparation completed."
 
       - name: Pack and Verify AnyKernel3 ZIP
         shell: bash
@@ -272,7 +272,7 @@ jobs:
 
           cd AnyKernel3
 
-          ZIP="../release/Wowo-Quantum-Malachite-GKI-6.1.182.zip"
+          ZIP="../release/Wowo-Quantum-Malachite-GKI-6.1.182-Universal.zip"
 
           rm -f "$ZIP"
 
@@ -283,7 +283,7 @@ jobs:
 
           cd ..
 
-          ZIP="release/Wowo-Quantum-Malachite-GKI-6.1.182.zip"
+          ZIP="release/Wowo-Quantum-Malachite-GKI-6.1.182-Universal.zip"
 
           if [ ! -s "$ZIP" ]; then
             echo "::error::AnyKernel3 ZIP was not created"
@@ -323,11 +323,11 @@ jobs:
       - name: Upload Kernel Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Wowo-Quantum-GKI-6.1.182
+          name: Wowo-Quantum-GKI-6.1.182-Universal
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/vmlinux
-            release/Wowo-Quantum-Malachite-GKI-6.1.182.zip
+            release/Wowo-Quantum-Malachite-GKI-6.1.182-Universal.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
