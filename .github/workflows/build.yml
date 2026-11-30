@@ -1,21 +1,42 @@
-
 name: Specter-quantum-stable - Android 14 GKI 6.1.182
 
 on:
   workflow_dispatch:
+    inputs:
+      root:
+        description: "Root manager (all = build 3 varian sekaligus)"
+        type: choice
+        default: all
+        options:
+          - all
+          - ksunext
+          - sukisu-nova
+          - bakasu
+          - none
+      susfs:
+        description: "Tambahkan SUSFS official (branch gki-android14-6.1)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Specter-quantum-stable GKI 6.1.182 + AnyKernel3
+    name: GKI 6.1.182 + AnyKernel3 (${{ matrix.root }})
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJSON(inputs.root == 'all' && '["ksunext","sukisu-nova","bakasu"]' || format('["{0}"]', inputs.root)) }}
 
     env:
       KBUILD_BUILD_USER: userbuild
       KBUILD_BUILD_HOST: yannn34u
+      ROOT: ${{ matrix.root }}
+      USE_SUSFS: ${{ inputs.susfs }}
 
     steps:
       # ========================================
@@ -54,6 +75,63 @@ jobs:
           test -f Makefile
           test -d arch/arm64
           test -d scripts
+
+      # ========================================
+      # RESOLVE ROOT VARIANT
+      # ========================================
+      - name: Resolve Root Variant
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          case "$ROOT" in
+            ksunext)
+              KSU_TAG="KernelSU-Next"
+              KSU_REPO="https://github.com/pershoot/KernelSU-Next.git"
+              KSU_REF="dev-susfs"
+              ;;
+            sukisu-nova)
+              KSU_TAG="SukiSU-Nova"
+              KSU_REPO="https://github.com/SukiSU-Nova/SukiSU-Nova.git"
+              KSU_REF="builtin"
+              ;;
+            bakasu)
+              KSU_TAG="BakaSU"
+              KSU_REPO="https://github.com/Baka-SU/BakaSU.git"
+              KSU_REF="main"
+              ;;
+            none)
+              KSU_TAG="NoRoot"
+              KSU_REPO=""
+              KSU_REF=""
+              ;;
+            *)
+              echo "::error::Unknown root variant: $ROOT"
+              exit 1
+              ;;
+          esac
+
+          SUSFS_TAG=""
+          if [ "$ROOT" != "none" ] && [ "$USE_SUSFS" = "true" ]; then
+            SUSFS_TAG="-SUSFS"
+          fi
+
+          NAME="Specter-quantum-stable-GKI-6.1.182-${KSU_TAG}${SUSFS_TAG}-Universal"
+
+          {
+            echo "KSU_TAG=$KSU_TAG"
+            echo "KSU_REPO=$KSU_REPO"
+            echo "KSU_REF=$KSU_REF"
+            echo "SUSFS_TAG=$SUSFS_TAG"
+            echo "ZIP_NAME=$NAME.zip"
+            echo "ARTIFACT_NAME=$NAME"
+          } >> "$GITHUB_ENV"
+
+          echo "Variant : $KSU_TAG"
+          echo "Repo    : $KSU_REPO"
+          echo "Ref     : $KSU_REF"
+          echo "SUSFS   : ${SUSFS_TAG:-off}"
+          echo "Zip     : $NAME.zip"
 
       # ========================================
       # INSTALL DEPENDENCIES
@@ -160,6 +238,87 @@ jobs:
           echo "Clang toolchain verification completed."
 
       # ========================================
+      # INTEGRATE ROOT MANAGER (KSU-Next / SukiSU-Nova / BakaSU)
+      # ========================================
+      - name: Integrate Root Manager
+        if: ${{ matrix.root != 'none' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd kernel
+
+          # Full-history (blobless) clone: Kbuild menghitung versi KSU dari
+          # jumlah commit, shallow clone bikin versi terlalu kecil.
+          rm -rf KernelSU
+          git clone --filter=blob:none "$KSU_REPO" KernelSU
+          git -C KernelSU checkout "$KSU_REF"
+
+          echo "===== $KSU_TAG ====="
+          git -C KernelSU log -1 --format='%H %s'
+          echo "Commit count: $(git -C KernelSU rev-list --count HEAD)"
+
+          test -d KernelSU/kernel
+          test -f KernelSU/kernel/Kconfig
+
+          # Sama seperti kernel/setup.sh: symlink drivers/kernelsu -> KernelSU/kernel
+          rm -rf drivers/kernelsu
+          ln -sf "$(realpath --relative-to=drivers KernelSU/kernel)" drivers/kernelsu
+
+          grep -q 'kernelsu' drivers/Makefile || \
+            printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || \
+            sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+
+          echo "===== SYMBOL KCONFIG KSU (info hook mode) ====="
+          grep -E '^(menu)?config KSU' drivers/kernelsu/Kconfig || true
+
+          echo "===== HOOK PATH CHECK ====="
+          ls -l drivers/kernelsu
+          grep -n 'kernelsu' drivers/Makefile drivers/Kconfig
+
+      # ========================================
+      # APPLY SUSFS (OFFICIAL, LATEST)
+      # ========================================
+      - name: Apply SUSFS Official Patches
+        if: ${{ matrix.root != 'none' && inputs.susfs }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SUSFS_DIR="$RUNNER_TEMP/susfs4ksu"
+
+          git clone --depth=1 --branch gki-android14-6.1 \
+            https://gitlab.com/simonpunk/susfs4ksu.git \
+            "$SUSFS_DIR"
+
+          echo "===== SUSFS ====="
+          git -C "$SUSFS_DIR" log -1 --format='%H %s'
+          grep -rn 'SUSFS_VERSION' "$SUSFS_DIR/kernel_patches/include/linux/susfs_def.h" || true
+
+          PATCH="$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android14-6.1.patch"
+          test -f "$PATCH"
+
+          cd kernel
+
+          cp -v "$SUSFS_DIR"/kernel_patches/fs/* fs/
+          cp -v "$SUSFS_DIR"/kernel_patches/include/linux/* include/linux/
+
+          # Hanya dipakai build Bazel/Kleaf; aman dihapus (sesuai README SUSFS).
+          rm -f android/abi_gki_protected_exports_aarch64 \
+                android/abi_gki_protected_exports_x86_64
+
+          patch -p1 --no-backup-if-mismatch < "$PATCH"
+
+          if find . -name '*.rej' -not -path './KernelSU/*' | grep -q .; then
+            echo "::error::SUSFS patch ada hunk yang gagal (.rej)"
+            find . -name '*.rej' -not -path './KernelSU/*' -print -exec cat {} \;
+            exit 1
+          fi
+
+          echo "SUSFS patch applied cleanly."
+
+      # ========================================
       # CONFIGURE KERNEL
       # ========================================
       - name: Configure GKI Defconfig with ThinLTO
@@ -184,6 +343,14 @@ jobs:
             -d LTO_NONE \
             -d LTO_CLANG_FULL
 
+          if [ "$ROOT" != "none" ]; then
+            ./scripts/config --file out/.config -e KSU
+
+            if [ "$USE_SUSFS" = "true" ]; then
+              ./scripts/config --file out/.config -e KSU_SUSFS
+            fi
+          fi
+
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
 
           echo "===== FINAL LTO CONFIG ====="
@@ -194,6 +361,22 @@ jobs:
           if ! grep -q '^CONFIG_LTO_CLANG_THIN=y' out/.config; then
             echo "::error::ThinLTO is not enabled"
             exit 1
+          fi
+
+          echo "===== FINAL KSU / SUSFS CONFIG ====="
+          grep -E '^CONFIG_KSU' out/.config || true
+
+          if [ "$ROOT" != "none" ]; then
+            if ! grep -q '^CONFIG_KSU=y' out/.config; then
+              echo "::error::CONFIG_KSU tidak aktif setelah olddefconfig"
+              exit 1
+            fi
+
+            if [ "$USE_SUSFS" = "true" ] && \
+               ! grep -q '^CONFIG_KSU_SUSFS=y' out/.config; then
+              echo "::error::CONFIG_KSU_SUSFS tidak aktif (cek dependency Kconfig)"
+              exit 1
+            fi
           fi
 
           RELEASE="$(make -s O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 kernelrelease)"
@@ -307,6 +490,7 @@ jobs:
           ui_print "     Android 14 GKI 6.1.182"
           ui_print "     POCO X7 / MALACHITE"
           ui_print "     Universal Device"
+          ui_print "     Root: __ROOT_LABEL__"
           ui_print "========================================"
           ui_print ""
 
@@ -319,13 +503,16 @@ jobs:
           ui_print ""
           AK3EOF
 
+          sed -i "s|__ROOT_LABEL__|${KSU_TAG}${SUSFS_TAG}|" \
+            AnyKernel3/anykernel.sh
+
           test -s AnyKernel3/Image
           test -s AnyKernel3/anykernel.sh
           test -s AnyKernel3/tools/ak3-core.sh
 
           echo "===== UNIVERSAL DEVICE CHECK ====="
 
-          grep -E 'do.devicecheck=|device.name[1-5]=' \
+          grep -E 'do.devicecheck=|device.name[1-5]=|Root:' \
             AnyKernel3/anykernel.sh
 
           echo "AnyKernel3 universal preparation completed."
@@ -340,7 +527,7 @@ jobs:
 
           cd AnyKernel3
 
-          ZIP="../release/Specter-quantum-stable-GKI-6.1.182-Universal.zip"
+          ZIP="../release/$ZIP_NAME"
 
           rm -f "$ZIP"
 
@@ -351,7 +538,7 @@ jobs:
 
           cd ..
 
-          ZIP="release/Specter-quantum-stable-GKI-6.1.182-Universal.zip"
+          ZIP="release/$ZIP_NAME"
 
           if [ ! -s "$ZIP" ]; then
             echo "::error::AnyKernel3 ZIP was not created"
@@ -394,11 +581,11 @@ jobs:
       - name: Upload Kernel Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Specter-quantum-stable-GKI-6.1.182-Universal
+          name: ${{ env.ARTIFACT_NAME }}
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/vmlinux
-            release/Specter-quantum-stable-GKI-6.1.182-Universal.zip
+            release/${{ env.ZIP_NAME }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
